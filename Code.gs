@@ -1,9 +1,41 @@
 const SPREADSHEET_ID = "1zzv8V8ZvKygiu5rL196DSVQwEBCJjCVHyFLPG-uiqkg";
 const SHEET_ID = 0;
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile("index")
-    .setTitle("Data Test Form");
+function doGet(e) {
+  const action = e && e.parameter ? e.parameter.action : "";
+  if (!action) {
+    return HtmlService.createHtmlOutputFromFile("index")
+      .setTitle("Data Test Form");
+  }
+
+  const callback = e.parameter.callback || "callback";
+  if (!/^[$A-Z_a-z][$\w]*$/.test(callback)) {
+    return jsonpError_("Invalid callback.", callback);
+  }
+
+  try {
+    let result;
+    if (action === "getHeaders") {
+      result = { ok: true, data: getHeaders() };
+    } else if (action === "submit") {
+      const values = JSON.parse(e.parameter.values || "[]");
+      submitResponse(values);
+      result = { ok: true, data: { saved: true } };
+    } else {
+      throw new Error("Unknown action.");
+    }
+    return ContentService.createTextOutput(`${callback}(${JSON.stringify(result)});`)
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  } catch (error) {
+    return jsonpError_(error && error.message ? error.message : "Request failed.", callback);
+  }
+}
+
+function jsonpError_(message, callback) {
+  const safeCallback = /^[$A-Z_a-z][$\w]*$/.test(callback) ? callback : "callback";
+  const result = { ok: false, error: String(message) };
+  return ContentService.createTextOutput(`${safeCallback}(${JSON.stringify(result)});`)
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 function authorizeSheetAccess() {

@@ -53,10 +53,39 @@
   </main>
 
   <script>
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPzJsuL0FztV4yZ2ODceiV2PNfdWOJI9TrnAw_5R9t8j9ReA2roFa7j5GXJwkVKjYLXw/exec";
+    let jsonpRequestNumber = 0;
+
     const form = document.querySelector("#data-form");
     const fields = document.querySelector("#fields");
     const submitButton = document.querySelector("#submit");
     const status = document.querySelector("#status");
+
+    function callJsonp(action, parameters, success, failure) {
+      const callbackName = `__dataTestFormCallback${++jsonpRequestNumber}`;
+      const script = document.createElement("script");
+      let finished = false;
+
+      const finish = (response) => {
+        if (finished) return;
+        finished = true;
+        delete window[callbackName];
+        script.remove();
+        if (response?.ok) success(response.data);
+        else failure(response?.error || "The Apps Script request failed.");
+      };
+
+      window[callbackName] = finish;
+      const url = new URL(GOOGLE_SCRIPT_URL);
+      url.searchParams.set("action", action);
+      url.searchParams.set("callback", callbackName);
+      Object.entries(parameters || {}).forEach(([key, value]) => {
+        url.searchParams.set(key, typeof value === "string" ? value : JSON.stringify(value));
+      });
+      script.src = url.toString();
+      script.onerror = () => finish({ ok: false, error: "Could not reach Apps Script." });
+      document.body.append(script);
+    }
 
     function showError(message) {
       status.classList.add("error");
@@ -87,23 +116,18 @@
       status.textContent = "";
     }
 
-    if (!window.google?.script?.run) {
-      showError("Open the deployed Apps Script web app to load fields and send responses.");
-    } else {
+    if (window.google?.script?.run) {
       google.script.run
         .withSuccessHandler(buildFields)
         .withFailureHandler((error) => showError(`Could not load sheet headers: ${error.message || "Please try again."}`))
         .getHeaders();
+    } else {
+      callJsonp("getHeaders", {}, buildFields, (error) => showError(`Could not load sheet headers: ${error}`));
     }
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!form.reportValidity()) return;
-
-      if (!window.google?.script?.run) {
-        showError("Open the deployed Apps Script web app to send responses.");
-        return;
-      }
 
       const inputs = fields.querySelectorAll("input");
       const values = Array.from(inputs, (input) => input.value);
@@ -111,17 +135,24 @@
       status.classList.remove("error");
       status.textContent = "Sending response...";
 
-      google.script.run
-        .withSuccessHandler(() => {
+      const success = () => {
           form.reset();
           status.textContent = "Response added to the Google Sheet.";
           submitButton.disabled = false;
-        })
-        .withFailureHandler((error) => {
-          showError(`Could not save response: ${error.message || "Please try again."}`);
+      };
+      const failure = (error) => {
+          showError(`Could not save response: ${typeof error === "string" ? error : error.message || "Please try again."}`);
           submitButton.disabled = false;
-        })
-        .submitResponse(values);
+      };
+
+      if (window.google?.script?.run) {
+        google.script.run
+          .withSuccessHandler(success)
+          .withFailureHandler(failure)
+          .submitResponse(values);
+      } else {
+        callJsonp("submit", { values: JSON.stringify(values) }, success, failure);
+      }
     });
   </script>
 </body>
