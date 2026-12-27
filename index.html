@@ -13,7 +13,6 @@
       background: #f4f6fb;
       font-synthesis: none;
     }
-
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; }
     .page { width: min(100% - 32px, 760px); margin: 0 auto; padding: 64px 0; }
@@ -27,18 +26,15 @@
     input { width: 100%; padding: 12px 14px; border: 1px solid #d9dfeb; border-radius: 10px; background: #fff; color: #172033; font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
     input:focus { border-color: #6677e8; box-shadow: 0 0 0 3px rgb(102 119 232 / 15%); }
     .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 26px; }
-    button { min-height: 46px; padding: 0 19px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; }
-    .primary { background: #5265d7; color: #fff; }
-    .primary:hover { background: #4053c4; }
-    .secondary { border: 1px solid #d9dfeb; background: #fff; color: #34415b; }
-    button:disabled { cursor: not-allowed; opacity: .48; }
+    button { min-height: 46px; padding: 0 19px; border: 0; border-radius: 10px; background: #5265d7; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover:not(:disabled) { background: #4053c4; }
+    button:disabled { cursor: wait; opacity: .65; }
     .notice { margin: 20px 0 0; color: #78849a; font-size: .82rem; line-height: 1.5; }
     .status { min-height: 1.3em; margin: 0; color: #286c4e; font-size: .9rem; }
-    .count { margin-left: auto; color: #78849a; font-size: .84rem; }
+    .status.error { color: #b42318; }
     @media (max-width: 560px) {
       .page { padding: 38px 0; }
       .grid { grid-template-columns: 1fr; gap: 16px; }
-      .count { width: 100%; margin-left: 0; }
     }
   </style>
 </head>
@@ -46,7 +42,7 @@
   <main class="page">
     <p class="eyebrow">Data collection</p>
     <h1>Data Test Form</h1>
-    <p class="intro">Enter the four values from the data sheet, then save your response.</p>
+    <p class="intro">Enter the four values from the data sheet. Submissions are added to the shared Google Sheet.</p>
 
     <section class="card" aria-label="Data collection form">
       <form id="data-form">
@@ -69,71 +65,46 @@
           </div>
         </div>
         <div class="actions">
-          <button class="primary" type="submit">Save response</button>
-          <button class="secondary" id="export" type="button">Export responses (CSV)</button>
+          <button id="submit" type="submit">Send response</button>
           <p class="status" id="status" role="status" aria-live="polite"></p>
-          <span class="count" id="count"></span>
         </div>
       </form>
-      <p class="notice">Responses are saved locally in this browser and are not sent to Google Sheets. Export the CSV to download your responses.</p>
+      <p class="notice">Your response is sent to the connected spreadsheet. Do not close this page until you see a confirmation.</p>
     </section>
   </main>
 
   <script>
-    const storageKey = "data-test-form-responses-v2";
     const form = document.querySelector("#data-form");
+    const submitButton = document.querySelector("#submit");
     const status = document.querySelector("#status");
-    const count = document.querySelector("#count");
-    const exportButton = document.querySelector("#export");
-    const columns = [
-      { key: "nameOfPO", label: "Name of PO" },
-      { key: "ps", label: "PS" },
-      { key: "mo", label: "MO" },
-      { key: "ub", label: "UB" }
-    ];
-
-    function loadResponses() {
-      return JSON.parse(localStorage.getItem(storageKey) || "[]");
-    }
-
-    function updateCount() {
-      const total = loadResponses().length;
-      count.textContent = `${total} ${total === 1 ? "response" : "responses"} saved in this browser`;
-      exportButton.disabled = total === 0;
-    }
-
-    function csvCell(value) {
-      return `"${String(value ?? "").replaceAll('"', '""')}"`;
-    }
-
-    updateCount();
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!form.reportValidity()) return;
 
-      const values = Object.fromEntries(new FormData(form).entries());
-      const responses = loadResponses();
-      responses.push(values);
-      localStorage.setItem(storageKey, JSON.stringify(responses));
-      status.textContent = "Response saved in this browser.";
-      form.reset();
-      updateCount();
-    });
+      if (!window.google?.script?.run) {
+        status.classList.add("error");
+        status.textContent = "Open the deployed Apps Script web app to send responses.";
+        return;
+      }
 
-    exportButton.addEventListener("click", () => {
-      const responses = loadResponses();
-      const rows = [
-        columns.map((column) => column.label),
-        ...responses.map((response) => columns.map((column) => response[column.key] ?? ""))
-      ];
-      const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
-      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "data-test-form-responses.csv";
-      link.click();
-      URL.revokeObjectURL(url);
+      const values = Object.fromEntries(new FormData(form).entries());
+      submitButton.disabled = true;
+      status.classList.remove("error");
+      status.textContent = "Sending response...";
+
+      google.script.run
+        .withSuccessHandler(() => {
+          form.reset();
+          status.textContent = "Response added to the Google Sheet.";
+          submitButton.disabled = false;
+        })
+        .withFailureHandler((error) => {
+          status.classList.add("error");
+          status.textContent = `Could not save response: ${error.message || "Please try again."}`;
+          submitButton.disabled = false;
+        })
+        .submitResponse(values);
     });
   </script>
 </body>
