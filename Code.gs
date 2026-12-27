@@ -27,7 +27,7 @@ function submitResponse(values) {
     if (!value) {
       throw new Error(`${header} is required.`);
     }
-    return /^[=+\\-@]/.test(value) ? `'${value}` : value;
+    return /^[=+@-]/.test(value) ? `'${value}` : value;
   });
 
   const sheet = getDataSheet_();
