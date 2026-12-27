@@ -1,11 +1,5 @@
 const SPREADSHEET_ID = "1zzv8V8ZvKygiu5rL196DSVQwEBCJjCVHyFLPG-uiqkg";
 const SHEET_ID = 0;
-const COLUMNS = [
-  { key: "nameOfPO", header: "Name of PO" },
-  { key: "ps", header: "PS" },
-  { key: "mo", header: "MO" },
-  { key: "ub", header: "UB" }
-];
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile("index")
@@ -13,21 +7,50 @@ function doGet() {
 }
 
 function authorizeSheetAccess() {
-  getDataSheet_();
+  getHeaders();
   return "Google Sheet access confirmed.";
 }
 
+function getHeaders() {
+  const sheet = getDataSheet_();
+  const lastColumn = sheet.getLastColumn();
+  if (lastColumn < 1) {
+    throw new Error("The first row does not contain any headers.");
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastColumn)
+    .getDisplayValues()[0]
+    .map((header) => String(header).trim());
+
+  while (headers.length && !headers[headers.length - 1]) {
+    headers.pop();
+  }
+  if (!headers.length) {
+    throw new Error("The first row does not contain any headers.");
+  }
+  if (headers.some((header) => !header)) {
+    throw new Error("Header names cannot contain gaps.");
+  }
+
+  return headers;
+}
+
 function submitResponse(values) {
-  if (!values || typeof values !== "object") {
+  if (!Array.isArray(values)) {
     throw new Error("Form data is missing or invalid.");
   }
 
-  const row = COLUMNS.map(({ key, header }) => {
-    const value = String(values[key] ?? "").trim();
+  const headers = getHeaders();
+  if (values.length !== headers.length) {
+    throw new Error("The submitted fields do not match the sheet headers.");
+  }
+
+  const row = headers.map((header, index) => {
+    const value = String(values[index] ?? "").trim();
     if (!value) {
       throw new Error(`${header} is required.`);
     }
-    return /^[=+@-]/.test(value) ? `'${value}` : value;
+    return /^[=+\-@]/.test(value) ? `'${value}` : value;
   });
 
   const sheet = getDataSheet_();
@@ -48,14 +71,5 @@ function getDataSheet_() {
   if (!sheet) {
     throw new Error(`Could not find the sheet tab with ID ${SHEET_ID}.`);
   }
-
-  const actualHeaders = sheet.getRange(1, 1, 1, COLUMNS.length)
-    .getDisplayValues()[0]
-    .map((header) => header.trim());
-  const expectedHeaders = COLUMNS.map(({ header }) => header);
-  if (actualHeaders.some((header, index) => header !== expectedHeaders[index])) {
-    throw new Error(`The first four cells in row 1 must be: ${expectedHeaders.join(", ")}.`);
-  }
-
   return sheet;
 }
